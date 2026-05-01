@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Advanced Development San Diego Zoning Map</title>
+  <link rel="stylesheet" href="https://js.arcgis.com/4.29/esri/themes/light/main.css" />
+  <script src="https://js.arcgis.com/4.29/"></script>
+  <script src="https://js.stripe.com/v3/"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Inter', sans-serif; background: #f8fafc; display: flex; height: 100vh; overflow: hidden; }
+    #sidebar { width: 400px; min-width: 300px; max-width: 440px; height: 100vh; background: #fff; border-right: 1px solid #e2e8f0; display: flex; flex-direction: column; box-shadow: 4px 0 24px rgba(0,0,0,0.07); z-index: 50; }
+    #sidebar-header { background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%); padding: 16px 20px; color: #fff; flex-shrink: 0; }
+    #sidebar-header h1 { font-size: 15px; font-weight: 800; letter-spacing: -0.3px; }
+    #sidebar-header p { font-size: 9px; opacity: .75; text-transform: uppercase; letter-spacing: 2px; margin-top: 2px; }
+    #jurisdiction-bar { background: #f1f5f9; border-bottom: 1px solid #e2e8f0; padding: 10px 14px; flex-shrink: 0; }
+    #jurisdiction-bar label { display: block; font-size: 9px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 2px; margin-bottom: 6px; }
+    #jurisdiction-bar select { width: 100%; padding: 6px 10px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 12px; font-weight: 500; color: #1e293b; background: #fff; cursor: pointer; outline: none; }
+    #jurisdiction-bar select:focus { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.1); }
+    #tab-bar { display: flex; background: #fff; border-bottom: 1px solid #e2e8f0; flex-shrink: 0; }
+    .tab-btn { flex: 1; padding: 10px 4px; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 1px; border: none; border-bottom: 2.5px solid transparent; background: transparent; cursor: pointer; color: #94a3b8; transition: all .15s; }
+    .tab-btn.active { color: #2563eb; border-bottom-color: #2563eb; }
+    .tab-btn:hover:not(.active) { color: #475569; background: #f8fafc; }
+    #tab-content { flex: 1; overflow-y: auto; padding: 14px; }
+    #tab-content::-webkit-scrollbar { width: 4px; }
+    #tab-content::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
+    .zone-group { border: 1px solid #e2e8f0; border-radius: 10px; margin-bottom: 8px; overflow: hidden; }
+    .zone-group-header { display: flex; align-items: center; gap: 10px; padding: 10px 14px; background: #f8fafc; cursor: pointer; user-select: none; border: none; width: 100%; text-align: left; }
+    .zone-group-header:hover { background: #f1f5f9; }
+    .group-dot { width: 12px; height: 12px; border-radius: 50%; flex-shrink: 0; }
+    .group-icon { font-size: 14px; }
+    .group-label { font-size: 11px; font-weight: 700; color: #1e293b; flex: 1; }
+    .group-count { font-size: 9px; font-weight: 600; color: #64748b; background: #e2e8f0; padding: 2px 7px; border-radius: 99px; }
+    .group-chevron { font-size: 11px; color: #94a3b8; transition: transform .2s; }
+    .group-chevron.open { transform: rotate(180deg); }
+    .zone-group-body { background: #fff; padding: 8px 12px; }
+    .select-all-row { display: flex; align-items: center; gap: 8px; padding: 4px 2px 8px; border-bottom: 1px dashed #e2e8f0; margin-bottom: 6px; }
+    .select-all-row label { font-size: 9px; font-weight: 700; color: #64748b; text-transform: uppercase; letter-spacing: 1.5px; cursor: pointer; }
+    .zone-row { display: flex; align-items: center; gap: 9px; padding: 5px 2px; border-bottom: 1px solid #f1f5f9; cursor: pointer; }
+    .zone-row:last-child { border-bottom: none; }
+    .zone-row:hover { background: #f8fafc; border-radius: 6px; }
+    .zone-badge { font-size: 9px; font-weight: 800; padding: 2px 7px; border-radius: 4px; min-width: 36px; text-align: center; letter-spacing: .5px; border: 1.5px solid transparent; }
+    .zone-name { font-size: 10px; font-weight: 500; color: #475569; }
+    input[type=checkbox] { width: 14px; height: 14px; cursor: pointer; flex-shrink: 0; }
+    #parcel-empty { text-align: center; padding: 60px 0; color: #94a3b8; }
+    #parcel-empty .icon { font-size: 40px; margin-bottom: 10px; }
+    #parcel-empty p { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; color: #64748b; }
+    #parcel-empty span { font-size: 11px; color: #cbd5e1; display: block; margin-top: 6px; }
+    #parcel-card { border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
+    #parcel-header { background: linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%); color: #fff; padding: 14px 16px; }
+    #parcel-header h3 { font-size: 13px; font-weight: 700; line-height: 1.3; }
+    #parcel-header p { font-size: 10px; opacity: .7; margin-top: 2px; }
+    #parcel-zone-badge { flex-shrink: 0; padding: 3px 10px; border-radius: 999px; font-size: 10px; font-weight: 800; }
+    #parcel-header .header-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    #parcel-body { padding: 12px 16px; max-height: 500px; overflow-y: auto; }
+    #parcel-body::-webkit-scrollbar { width: 4px; }
+    #parcel-body::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 8px; }
+    .attr-section-title { font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 1.5px; color: #94a3b8; margin: 10px 0 6px; }
+    .attr-row { display: flex; justify-content: space-between; align-items: flex-start; padding: 4px 0; border-bottom: 1px solid #f8fafc; gap: 8px; }
+    .attr-label { font-size: 10px; font-weight: 600; color: #64748b; min-width: 100px; flex-shrink: 0; }
+    .attr-value { font-size: 10px; color: #1e293b; text-align: right; flex: 1; word-break: break-word; font-weight: 500; }
+    .layers-section-title { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 2px; color: #94a3b8; margin-bottom: 10px; }
+    .sensitive-use-header { display: flex; align-items: center; gap: 6px; margin: 16px 0 8px; padding-top: 12px; border-top: 1px solid #e2e8f0; }
+    .sensitive-use-dot { width: 10px; height: 10px; border-radius: 50%; background: #dc2626; flex-shrink: 0; }
+    .sensitive-use-title { font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 1.5px; color: #dc2626; }
+    .basemap-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+    .basemap-btn { border: 2px solid transparent; border-radius: 10px; overflow: hidden; cursor: pointer; background: none; padding: 0; text-align: center; transition: all .15s; }
+    .basemap-btn.active { border-color: #2563eb; }
+    .basemap-icon { font-size: 24px; display: block; padding: 12px; background: #f1f5f9; }
+    .basemap-label { font-size: 9px; font-weight: 600; padding: 4px; background: #fff; display: block; color: #475569; }
+    .basemap-btn.active .basemap-label { color: #2563eb; }
+    .layer-toggle-row { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f1f5f9; }
+    .layer-toggle-row:last-child { border-bottom: none; }
+    .layer-info { display: flex; align-items: center; gap: 8px; }
+    .layer-icon { font-size: 14px; }
+    .layer-label { font-size: 11px; font-weight: 600; color: #1e293b; }
+    .layer-label.sensitive { color: #dc2626; }
+    .toggle-switch { width: 36px; height: 20px; background: #e2e8f0; border-radius: 99px; cursor: pointer; position: relative; transition: background .2s; border: none; flex-shrink: 0; }
+    .toggle-switch.on { background: #2563eb; }
+    .toggle-switch.on.red { background: #dc2626; }
+    .toggle-switch::after { content: ''; position: absolute; width: 14px; height: 14px; background: #fff; border-radius: 50%; top: 3px; left: 3px; transition: left .2s; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+    .toggle-switch.on::after { left: 19px; }
+    .pay-card { background: linear-gradient(135deg, #0f172a, #1e293b); border-radius: 16px; padding: 22px; color: white; }
+    .pay-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .pay-title { font-size: 17px; font-weight: 800; }
+    .pay-status { font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; padding: 4px 10px; border-radius: 20px; background: #374151; }
+    .pay-status.active-status { background: #16a34a; }
+    .timer-box { background: rgba(29,78,216,0.2); border: 1px solid rgba(29,78,216,0.4); border-radius: 12px; padding: 16px; text-align: center; margin-bottom: 18px; display: none; }
+    .timer-label { font-size: 9px; color: #93c5fd; text-transform: uppercase; letter-spacing: 1.5px; font-weight: 700; }
+    .timer-count { font-size: 36px; font-family: 'Courier New', monospace; font-weight: 800; color: white; margin-top: 4px; }
+    .pay-field label { font-size: 9px; text-transform: uppercase; letter-spacing: 1px; color: #94a3b8; font-weight: 700; display: block; margin-bottom: 6px; }
+    .pay-input { width: 100%; background: #1e293b; border: 1px solid #334155; border-radius: 8px; padding: 10px 12px; color: white; font-size: 13px; font-weight: 600; outline: none; }
+    .pay-input:focus { border-color: #2563eb; box-shadow: 0 0 0 2px rgba(37,99,235,.2); }
+    .pay-note { font-size: 10px; color: #64748b; margin-top: 4px; }
+    .pay-total { font-size: 11px; color: #60a5fa; font-weight: 700; margin-top: 6px; }
+    #card-element { background: white; padding: 10px 12px; border-radius: 8px; border: 1px solid #e2e8f0; margin: 6px 0 4px; }
+    .stripe-error { color: #f87171; font-size: 11px; margin-top: 4px; min-height: 16px; }
+    .pay-btn { width: 100%; padding: 14px; background: #2563eb; color: white; border: none; border-radius: 10px; font-size: 13px; font-weight: 700; cursor: pointer; margin-top: 8px; transition: background .15s; }
+    .pay-btn:hover { background: #1e40af; }
+    .pay-btn:disabled { opacity: 0.6; cursor: not-allowed; }
+    .pay-disclaimer { font-size: 9px; color: #475569; text-align: center; margin-top: 12px; line-height: 1.6; }
+    .pay-success-msg { background: rgba(22,163,74,0.15); border: 1px solid rgba(22,163,74,0.3); border-radius: 10px; padding: 12px; text-align: center; margin-bottom: 14px; }
+    .pay-success-msg p { font-size: 11px; color: #4ade80; font-weight: 600; }
+    #map-container { flex: 1; position: relative; }
+    #map-view { width: 100%; height: 100%; }
+    #map-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: #f1f5f9; z-index: 10; }
+    .spinner { width: 40px; height: 40px; border: 4px solid #cbd5e1; border-top-color: #2563eb; border-radius: 50%; animation: spin 0.8s linear infinite; }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    #map-loading p { font-size: 13px; color: #64748b; font-weight: 500; margin-top: 12px; }
+    #map-loading .load-inner { text-align: center; }
+    #download-btn { position: absolute; bottom: 18px; left: 18px; z-index: 20; background: #1e3a8a; color: #fff; border: none; border-radius: 10px; padding: 10px 18px; font-size: 12px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 16px rgba(0,0,0,0.25); display: flex; align-items: center; gap: 8px; font-family: 'Inter', sans-serif; }
+    #download-btn:hover { background: #1e40af; }
+    .esri-view { font-family: 'Inter', sans-serif !important; }
+    #map-lock-banner { position: absolute; bottom: 0; left: 0; right: 0; z-index: 25; background: rgba(15,23,42,0.85); color: #fff; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 12px 20px; font-family: 'Inter', sans-serif; }
+    #map-lock-banner span { font-size: 12px; font-weight: 600; opacity: 0.9; }
+    #map-lock-banner button { background: #2563eb; color: #fff; border: none; border-radius: 8px; padding: 8px 18px; font-size: 12px; font-weight: 700; cursor: pointer; font-family: 'Inter', sans-serif; white-space: nowrap; }
+    #map-lock-banner button:hover { background: #1e40af; }
+    #map-interaction-block { position: absolute; inset: 0; z-index: 20; cursor: not-allowed; }
+  </style>
+</head>
+<body>
+<div id="sidebar">
+  <div id="sidebar-header">
+    <h1>&#9889; Advanced Development</h1>
+    <p>San Diego County &middot; Zoning &amp; Parcels &middot; Interactive Map</p>
+  </div>
+  <div id="jurisdiction-bar">
+    <label>Select Jurisdiction</label>
+    <select id="jurisdiction-select">
+      <optgroup label="── County Unincorporated ──">
+        <option value="county">San Diego County (Unincorporated)</option>
+      </optgroup>
+      <optgroup label="── Cities ──">
+        <option value="city_sd">City of San Diego</option>
+        <option value="chula_vista">Chula Vista</option>
+        <option value="oceanside">Oceanside</option>
+        <option value="escondido">Escondido</option>
+        <option value="el_cajon">El Cajon</option>
+        <option value="santee">Santee</option>
+        <option value="la_mesa">La Mesa</option>
+        <option value="san_marcos">San Marcos</option>
+        <option value="vista">Vista</option>
+        <option value="carlsbad">Carlsbad</option>
+        <option value="encinitas">Encinitas</option>
+        <option value="poway">Poway</option>
+        <option value="national_city">National City</option>
+        <option value="lemon_grove">Lemon Grove</option>
+        <option value="coronado">Coronado</option>
+        <option value="imperial_beach">Imperial Beach</option>
+        <option value="del_mar">Del Mar</option>
+        <option value="solana_beach">Solana Beach</option>
+      </optgroup>
+    </select>
+  </div>
+  <div id="tab-bar">
+    <button class="tab-btn active" data-tab="guide">&#128506; Zone Guide</button>
+    <button class="tab-btn" data-tab="parcel">&#128205; Parcel Info</button>
+    <button class="tab-btn" data-tab="layers">&#128295; Map Layers</button>
+    <button class="tab-btn" data-tab="pay">&#128179; Premium</button>
+  </div>
+  <div id="tab-content">
+    <div id="tab-guide" class="tab-panel"></div>
+    <div id="tab-parcel" class="tab-panel" style="display:none">
+      <div id="parcel-empty"><div class="icon">&#128205;</div><p>Click any parcel on the map</p><span>Parcel details will appear here</span></div>
+      <div id="parcel-card" style="display:none"></div>
+    </div>
+    <div id="tab-layers" class="tab-panel" style="display:none">
+      <div class="layers-section-title">Basemap Style</div>
+      <div class="basemap-grid" id="basemap-grid"></div>
+      <div class="layers-section-title">Zoning &amp; Parcel Layers</div>
+      <div id="layer-toggles"></div>
+      <div class="sensitive-use-header"><div class="sensitive-use-dot"></div><div class="sensitive-use-title">&#128680; Sensitive Use Buffers (Cannabis)</div></div>
+      <div id="sensitive-toggles"></div>
+    </div>
+    <div id="tab-pay" class="tab-panel" style="display:none">
+      <div class="pay-card">
+        <div class="pay-header"><span class="pay-title">Premium Access</span><span class="pay-status" id="access-status">Inactive</span></div>
+        <div class="timer-box" id="timer-box">
+          <div class="pay-success-msg" id="pay-success-msg" style="display:none"><p>&#10003; Payment authorized successfully</p></div>
+          <div class="timer-label">Session Time Remaining</div>
+          <div class="timer-count" id="countdown-text">00:00</div>
+        </div>
+        <form id="payment-form">
+          <div class="pay-field" style="margin-bottom:14px;">
+            <label>Duration (Minutes)</label>
+            <input type="number" id="pay-minutes" class="pay-input" value="10" min="1" max="250" oninput="calcTotal()">
+            <div class="pay-note">Rate: $250.00 / minute</div>
+            <div class="pay-total" id="total-price">Total: $2,500.00</div>
+          </div>
+          <div class="pay-field">
+            <label>Card Information</label>
+            <div id="card-element"></div>
+            <div id="card-errors" class="stripe-error"></div>
+          </div>
+          <button type="submit" class="pay-btn" id="submit-btn">Authorize &amp; Start Timer</button>
+          <p class="pay-disclaimer">Secured by Stripe. Direct banking encryption active.</p>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="map-container">
+  <div id="map-view"></div>
+  <div id="map-loading"><div class="load-inner"><div class="spinner"></div><p>Loading map&hellip;</p></div></div>
+  <div id="map-interaction-block"></div>
+  <div id="map-lock-banner">
+    <span>&#128274; Map interaction is locked. Subscribe via the Premium tab to unlock.</span>
+    <button onclick="goToPay()">Go to Premium Tab</button>
+  </div>
+  <button id="download-btn" onclick="downloadFile()" style="display:none">&#11015; Download This Map File</button>
+</div>
+<script>
+  function goToPay() {
+    document.querySelector('.tab-btn[data-tab="pay"]').click();
+  }
+
+  function unlockMap() {
+    document.getElementById('map-interaction-block').style.display = 'none';
+    document.getElementById('map-lock-banner').style.display = 'none';
+    document.getElementById('download-btn').style.display = 'flex';
+  }
+
+  function downloadFile() {
+    var a = document.createElement('a');
+    a.href = window.location.href;
+    a.download = 'AdvancedDevelopment-SanDiego-ZoningMap.html';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+  }
+
+  var LAYER_URLS = {
+    countyZoning:     'https://gis-public.sandiegocounty.gov/arcgis/rest/services/PPM_PublicAGO/MapServer/2',
+    countyParcels:    'https://gis-public.sandiegocounty.gov/arcgis/rest/services/PPM_PublicAGO/MapServer/0',
+    countyGenPlan:    'https://gis-public.sandiegocounty.gov/arcgis/rest/services/PPM_PublicAGO/MapServer/1',
+    cityZoning:       'https://webmaps.sandiego.gov/arcgis/rest/services/Planning/PLN_LongRangePlanning/MapServer/27',
+    cityParcels:      'https://webmaps.sandiego.gov/arcgis/rest/services/Planning/PLN_LongRangePlanning/MapServer/1',
+    encinitasZoning:  'https://coemapservices.encinitasca.gov/hypegis/rest/services/PublicServices/Encinitas_Base_Zoning/MapServer/0',
+    chulaVistaZoning: 'https://gisweb.chulavistaca.gov/arcgis/rest/services/cvmapper/cvmapper_MainNJ/MapServer/30',
+    caStatewideZoning:'https://services8.arcgis.com/Xr1lDrwMv89PhjD9/arcgis/rest/services/California_Statewide_Zoning_South/FeatureServer/0',
+    SENSITIVE_BASE:   'https://services.arcgis.com/oxInpRhVIBxlo4pO/arcgis/rest/services/Cannabis_Outlet_Locational_Restrictions_WFL1/FeatureServer'
+  };
+
+  var SENSITIVE_BASE = LAYER_URLS.SENSITIVE_BASE;
+
+  var ZONE_COLORS = {
+    'RS':  [255, 215, 0],   'RD':  [255, 165, 0],   'RM':  [255, 99, 71],  'RV':  [220, 20, 60],
+    'RU':  [255, 105, 180], 'RMH': [255, 182, 193], 'RR':  [200, 160, 80], 'RRO': [220, 190, 100],
+    'RC':  [210, 170, 220],
+    'C30': [239, 83, 80],   'C31': [229, 57, 53],   'C32': [171, 71, 188], 'C34': [94, 53, 177],
+    'C35': [57, 73, 171],   'C36': [30, 136, 229],  'C37': [0, 151, 167],  'C38': [0, 137, 123],
+    'C40': [56, 142, 60],   'C42': [104, 159, 56],  'C44': [175, 180, 43], 'C46': [245, 127, 23],
+    'M50': [161, 136, 127], 'M52': [144, 164, 174], 'M54': [100, 120, 130],'M58': [80, 80, 80],
+    'A70': [100, 160, 60],  'A72': [139, 195, 74],
+    'S80': [0, 168, 80],    'S82': [105, 200, 150], 'S86': [0, 172, 193],  'S88': [0, 150, 200],
+    'S90': [60, 160, 160],  'S92': [38, 198, 218],  'S94': [100, 180, 220]
+  };
+
+  var ZONE_GROUPS = [
+    {id:'res', label:'Residential', icon:'&#127968;', dotColor:'#FFD700', zones:[
+      {code:'RS',  name:'RS - Single Family'},
+      {code:'RD',  name:'RD - Suburban Residential'},
+      {code:'RM',  name:'RM - Multiple Dwelling'},
+      {code:'RV',  name:'RV - Village Residential'},
+      {code:'RU',  name:'RU - Urban Residential'},
+      {code:'RMH', name:'RMH - Mobile Home Park'},
+      {code:'RR',  name:'RR - Rural Residential'},
+      {code:'RRO', name:'RRO - Rural Residential Outdoor'},
+      {code:'RC',  name:'RC - Residential Commercial'}
+    ]},
+    {id:'com', label:'Commercial', icon:'&#127978;', dotColor:'#EF5350', zones:[
+      {code:'C30', name:'C30 - Neighborhood Commercial'},
+      {code:'C31', name:'C31 - General Commercial'},
+      {code:'C32', name:'C32 - Retail Commercial'},
+      {code:'C34', name:'C34 - Limited Commercial'},
+      {code:'C35', name:'C35 - Visitor Commercial'},
+      {code:'C36', name:'C36 - Office Commercial'},
+      {code:'C37', name:'C37 - Regional Commercial'},
+      {code:'C38', name:'C38 - Tourist/Commercial'},
+      {code:'C40', name:'C40 - General Commercial'},
+      {code:'C42', name:'C42 - Commercial Recreation'},
+      {code:'C44', name:'C44 - Commercial Recreation'},
+      {code:'C46', name:'C46 - Airport Commercial'}
+    ]},
+    {id:'ind', label:'Industrial', icon:'&#127981;', dotColor:'#90A4AE', zones:[
+      {code:'M50', name:'M50 - Light Industrial'},
+      {code:'M52', name:'M52 - General Industrial'},
+      {code:'M54', name:'M54 - Heavy Industrial'},
+      {code:'M58', name:'M58 - Extractive Industrial'}
+    ]},
+    {id:'spec', label:'Agricultural / Special', icon:'&#127806;', dotColor:'#8BC34A', zones:[
+      {code:'A70', name:'A70 - Limited Agriculture'},
+      {code:'A72', name:'A72 - General Agriculture'},
+      {code:'S80', name:'S80 - Open Space'},
+      {code:'S82', name:'S82 - Conservation'},
+      {code:'S86', name:'S86 - Scenic Preservation'},
+      {code:'S88', name:'S88 - Floodway'},
+      {code:'S90', name:'S90 - Special Purpose'},
+      {code:'S92', name:'S92 - Public/Semi-Public'},
+      {code:'S94', name:'S94 - Utility Corridor'}
+    ]}
+  ];
+
+  var JURISDICTIONS = {
+    county:         {center:[-116.8,33.00], zoom:10},
+    city_sd:        {center:[-117.13,32.72],zoom:12},
+    chula_vista:    {center:[-117.08,32.64],zoom:12},
+    oceanside:      {center:[-117.38,33.19],zoom:12},
+    escondido:      {center:[-117.08,33.12],zoom:12},
+    el_cajon:       {center:[-116.96,32.79],zoom:13},
+    santee:         {center:[-116.97,32.84],zoom:13},
+    la_mesa:        {center:[-117.02,32.77],zoom:13},
+    san_marcos:     {center:[-117.16,33.14],zoom:13},
+    vista:          {center:[-117.24,33.20],zoom:13},
+    carlsbad:       {center:[-117.29,33.16],zoom:13},
+    encinitas:      {center:[-117.29,33.04],zoom:13},
+    poway:          {center:[-117.04,32.96],zoom:13},
+    national_city:  {center:[-117.10,32.67],zoom:14},
+    lemon_grove:    {center:[-117.03,32.74],zoom:14},
+    coronado:       {center:[-117.18,32.69],zoom:14},
+    imperial_beach: {center:[-117.11,32.58],zoom:14},
+    del_mar:        {center:[-117.27,32.96],zoom:14},
+    solana_beach:   {center:[-117.27,32.99],zoom:14}
+  };
+
+  var COUNTY_USEREG_MAP = {};
+  ['RS','RS.4','RS.5','RS1','RS1.17','RS2','RS2.19','RS2.32','RS2.5','RS3','RS3.5','RS4','RS5','RS6','RS7','RS8','RS10','RS12','RS14','RS17','RS20'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'RS'; });
+  ['RS-1','RS-2','RS-3','RS-4','RS-5','RS-6','RS-7','RS-8','RS-10','RS-14','RS-20','SF','SFR','R1','R-1','R-1A','R-1B','R-1C','RE','SFR-A','SFR-B','SFR-C','SFR-D','SFR-E','SFR-F'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'RS'; });
+  ['RD','RD1','RD2','RD3','RD4','RD5'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'RD'; });
+  ['RM','RM7','RM14.5','RM15','RM24','RM29','MFR','R-2','R-3','R-4','R2','R3','R4','MR'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'RM'; });
+  ['RV','RV1','RV2'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'RV'; });
+  ['RU','RU1','RU2'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'RU'; });
+  ['RMH','RMH1','RMH2','RMH3','RMH4','RMH5','RMH6','RMH7','RMH8','RMH9','RMH10','RMH11','RMH12','RMH13','MHP','MHR','MH'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'RMH'; });
+  ['RR','RRx','RR.05','RR.125','RR.16','RR.2','RR.25','RR.3','RR.33','RR.35','RR.4','RR.5','RR1','RR1.33','RR1.5','RR2','RR2.5','RR4','RR5','RR8','RR10','RR20','RR40'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'RR'; });
+  ['RRO','RRO1'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'RRO'; });
+  ['RC','RC1','RC2'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'RC'; });
+  ['C30','C31','C32','C34','C35','C36','C37','C38','C40','C42','C44','C46'].forEach(function(v) { COUNTY_USEREG_MAP[v] = v; });
+  ['CN','C-N','NC','SC','GC','GC-1','GC-2','BC','CC','C-C','C1','C-1','NB'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'C30'; });
+  ['C2','C-2','CG','C-G','CR','CV','TC','VC','RC-1','RC-2','CB'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'C31'; });
+  ['CO','OP','O-P','OC','OF','CP','OB','O','PO'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'C36'; });
+  ['M50','M52','M54','M58'].forEach(function(v) { COUNTY_USEREG_MAP[v] = v; });
+  ['LI','M-1','I-L','IL','M1','BP','IP'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'M50'; });
+  ['HI','M-2','I-H','IH','M2'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'M52'; });
+  ['A70','A72'].forEach(function(v) { COUNTY_USEREG_MAP[v] = v; });
+  ['AG','A','A-1','A1','A-70','A-72'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'A70'; });
+  ['S80','S82','S86','S88','S90','S92','S94'].forEach(function(v) { COUNTY_USEREG_MAP[v] = v; });
+  ['OS','O/S','P-OS','POS','PARK','PR','FL','FW','SU'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'S80'; });
+  ['PF','PI','PS','P/SP','PSP','CMP','SP','PQ','I'].forEach(function(v) { COUNTY_USEREG_MAP[v] = 'S92'; });
+
+  var CITY_SD_PREFIX_MAP = {
+    RS:'RS', RX:'RD', RM:'RM', RV:'RV', RU:'RU', RT:'RMH',
+    AR:'RR', AG:'A70',
+    CC:'C31', CN:'C30', CO:'C36', CP:'C37', CR:'C34', CV:'C35',
+    IP:'M50', IL:'M50', IH:'M54', IS:'M58',
+    OS:'S80', OF:'S86', OP:'S80', OC:'S80',
+    AP:'C46', PF:'S90', SE:'S92'
+  };
+
+  var ENCINITAS_ZONE_MAP = {};
+  ['R3','R5','R-3','R-5','RR','RR1','RR2','RRFP','RS11'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'RS'; });
+  ['ER-SFR3','ER-SFR3V','ER-SFR5'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'RS'; });
+  ['N-R3','N-R5'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'RS'; });
+  ['RR-1','RR-2'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'RR'; });
+  ['R8','R11','R15','R20','R25','R-8','R-11','R-15','R-20','R-25','R-30','R30 OL'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'RM'; });
+  ['C-R11','C-R15'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'RM'; });
+  ['D-R11','D-R15','D-R25'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'RM'; });
+  ['N-R8','N-R11','N-R15','N-R20','N-R25'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'RM'; });
+  ['N-RMU-1','N-RMU-2','ER-MU1','ER-MU2'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'RM'; });
+  ['MHP','N-MHP'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'RMH'; });
+  ['GC','GC-PCD','C-1','C-2','C-GC1','C-GC2','LC','LLC'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'C31'; });
+  ['D-CM-1','D-CM-2'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'C31'; });
+  ['ER-C'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'C31'; });
+  ['N-CM-1','N-CM-2','N-CM-3','N-CRM-1','N-CRM-2'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'C31'; });
+  ['SC','NC'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'C30'; });
+  ['VSC','LVSC','D-VCM','D-VSC','N-LVSC','N-VSC','N-VC'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'C35'; });
+  ['OP','C-OP','D-OP','D-OM','N-OP'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'C36'; });
+  ['LI','M-1','I','N-LI','BP'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'M50'; });
+  ['AG','ER-AG'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'A70'; });
+  ['OS','O/S','ER-OS','ER/OS/PK','N-OS','N-HP','D-MBP','D-NP'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'S80'; });
+  ['P/SP','D-P/SP','ER-P/SP','N-P/SP'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'S92'; });
+  ['SPA','TC','D-CC','D-TC','N-TC'].forEach(function(v) { ENCINITAS_ZONE_MAP[v] = 'S90'; });
+
+  var SOLANA_BEACH_ZONE_MAP = {};
+  ['SFR-A','SFR-B','SFR-C','SFR-D','SFR-E','SFR-F','R-1','R-1A','R-1B','R-1C','RE','R1','RS'].forEach(function(v) { SOLANA_BEACH_ZONE_MAP[v] = 'RS'; });
+  ['MFR','R-2','R-3','R-4','RM','RM-1','RM-2','RH'].forEach(function(v) { SOLANA_BEACH_ZONE_MAP[v] = 'RM'; });
+  ['RMH-1','RMH-2','MHP','MHR'].forEach(function(v) { SOLANA_BEACH_ZONE_MAP[v] = 'RMH'; });
+  ['C-1','CN','CC','CR','CG','CV','TC','VC','NC','BC','C-G'].forEach(function(v) { SOLANA_BEACH_ZONE_MAP[v] = 'C31'; });
+  ['O-P','OP','OC','OF','CO'].forEach(function(v) { SOLANA_BEACH_ZONE_MAP[v] = 'C36'; });
+  ['LI','M-1','I-L','IL','I'].forEach(function(v) { SOLANA_BEACH_ZONE_MAP[v] = 'M50'; });
+  ['OS','O/S','P-OS','POS','PARK','PF','PI','FL'].forEach(function(v) { SOLANA_BEACH_ZONE_MAP[v] = 'S80'; });
+  ['PS','P/SP','PSP','CMP','SP'].forEach(function(v) { SOLANA_BEACH_ZONE_MAP[v] = 'S92'; });
+
+  var CHULA_VISTA_ZONE_MAP = {};
+  ['R1','R-1','R1-H','R-1-H','R-1-5','R1-5','R-1-7','R1-7','R-1-10','R1-10','R-1-15','R1-15','R-1-P','R-1-P-5','R-1-P-7','R-1-P-10'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'RS'; });
+  ['RE','R-E','RE-4A','R-E-4A','RE-2A','R-E-2A','RE-40','R-E-40','RE-20','R-E-20'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'RS'; });
+  ['R2','R-2','R-2-T','R2-T','R-2-X','R2-X'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'RD'; });
+  ['R3','R-3','R-3-T','R3-T','R-3-G','R3-G','R-3-P','R3-P','R-3-Q','R-3-X'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'RM'; });
+  ['MHP','MH'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'RMH'; });
+  ['A','A-8','A8','A-X','AX','AG'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'A70'; });
+  ['CO','C-O'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'C36'; });
+  ['CB','C-B'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'C31'; });
+  ['CN','C-N'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'C30'; });
+  ['CC','C-C'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'C31'; });
+  ['CV','C-V'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'C35'; });
+  ['CT','C-T'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'C31'; });
+  ['IL','I-L','I-L-P'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'M50'; });
+  ['I','I-P','IG'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'M52'; });
+  ['PC','P-C','PCD'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'S90'; });
+  ['F1','F-1'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'S88'; });
+  ['OS','O-S','P','PARK'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'S80'; });
+  ['PQ','PI','PS','P/SP'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'S92'; });
+  ['BC-1','BC-2','BC-3','BC-4','LCP-BC'].forEach(function(v) { CHULA_VISTA_ZONE_MAP[v] = 'C35'; });
+
+  var GENERIC_CITY_ZONE_MAP = {};
+  ['R-1','R1','R-1A','R-1B','R-1-6','R-1-7','R-1-8','R-1-10','R-1-15','R-1-20','R-1-40','RS','RS-1','RS-2','RS-3','RS-4','RS-5','RS-6','RS-7','RS-8','RS-10','RS-14','RS-20','SFR','SF','RE','RR','R-A','RA','RD-M','E-1','E-2','R-E','R-1-R','R-1C','R-EX','R-S','RL','RLM'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'RS'; });
+  ['R-2','R2','R-2-T','RD','RD-1','RD-2','RD-3','R-2-X','RT','R-T'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'RD'; });
+  ['R-3','R3','R-4','R4','R-5','R5','RM','RM-1','RM-2','RM-3','RM-4','MFR','MR','RMH','R-3-T','R-3-G','R-3-P','R-3-Q','R-3-X','RH','RVH','R-M','RMD','R-W'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'RM'; });
+  ['MHP','MH','MHR','R-MH','MH-1','MH-2'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'RMH'; });
+  ['CN','C-N','NC','C-1','C1','NB','SC','LLC','LC','L-LC'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'C30'; });
+  ['CG','C-G','C-2','C2','GC','GC-1','GC-2','CC','C-C','CB','C-B','CR','C-R','CV-R','CT','C-T','TC','VC','BC','C-3','C3','CH'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'C31'; });
+  ['CL','C-L','C-34'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'C34'; });
+  ['CV','C-V','VSC','LVSC','L-VSC','VR','V-R'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'C35'; });
+  ['CO','C-O','OP','O-P','OC','OF','PO','CP'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'C36'; });
+  ['CR-1','CR-2','RC-1','RC-2'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'C37'; });
+  ['LI','I-L','IL','M-1','M1','BP','IP','I-P'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'M50'; });
+  ['I','IG','I-G','HI','I-H','M-2','M2','IH'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'M52'; });
+  ['M-3','M3','IHH'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'M54'; });
+  ['A','A-1','A1','A-8','AG','A-70','A-72','AL','AA'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'A70'; });
+  ['OS','O-S','O/S','PARK','P-OS','POS','PR','FL','FW','SU','F-1','F1'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'S80'; });
+  ['CON','EC'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'S82'; });
+  ['SP','PC','P-C','PCD','PD','PUD','SPA','S','SE','SD'].forEach(function(v) { GENERIC_CITY_ZONE_MAP[v] = 'S90'; });
+  ['PF','PI','PQ','PS','P/SP','PSP','CMP','P','GOV','CF','INS'].forEach(function(v) { if(!GENERIC_CITY_ZONE_MAP[v]) GENERIC_CITY_ZONE_MAP[v] = 'S92'; });
+
+  var HIDDEN_SYMBOL = {type:'simple-fill', color:[0,0,0,0], outline:{color:[0,0,0,0], width:0}};
+  var mapView, map, layers = {}, checkedZones = new Set(), highlight;
+
+  function resolveToBaseCode(raw) {
+    if (!raw) return null;
+    var s = String(raw).trim();
+    var allMaps = [COUNTY_USEREG_MAP, ENCINITAS_ZONE_MAP, SOLANA_BEACH_ZONE_MAP, CHULA_VISTA_ZONE_MAP, GENERIC_CITY_ZONE_MAP];
+    for (var i = 0; i < allMaps.length; i++) { if (allMaps[i][s]) return allMaps[i][s]; }
+    var p2 = s.substring(0, 2).toUpperCase();
+    if (CITY_SD_PREFIX_MAP[p2]) return CITY_SD_PREFIX_MAP[p2];
+    var sUp = s.toUpperCase();
+    for (var i = 0; i < allMaps.length; i++) {
+      var entries = Object.entries(allMaps[i]);
+      for (var j = 0; j < entries.length; j++) {
+        if (entries[j][0].toUpperCase() === sUp) return entries[j][1];
+      }
+    }
+    var stripped = s.replace(/[-_]w+$/, '');
+    if (stripped !== s) {
+      for (var i = 0; i < allMaps.length; i++) { if (allMaps[i][stripped]) return allMaps[i][stripped]; }
+    }
+    var keys = Object.keys(ZONE_COLORS).sort(function(a, b) { return b.length - a.length; });
+    for (var i = 0; i < keys.length; i++) { if (sUp.startsWith(keys[i])) return keys[i]; }
+    return null;
+  }
+
+  function createSymbol(baseCode, isChecked) {
+    var rgb = ZONE_COLORS[baseCode];
+    if (!rgb || !isChecked) return HIDDEN_SYMBOL;
+    return {type:'simple-fill', color:[rgb[0],rgb[1],rgb[2],200], outline:{color:[30,30,30,180], width:1.5}};
+  }
+
+  function createUniqueValueInfos(zoneMap, isChecked) {
+    return Object.keys(zoneMap).map(function(value) {
+      return { value: value, symbol: createSymbol(zoneMap[value], isChecked.has(zoneMap[value])) };
+    });
+  }
+
+  function updateRenderers() {
+    if (layers.countyZoning) {
+      layers.countyZoning.renderer = { type: 'unique-value', field: 'USEREG', uniqueValueInfos: createUniqueValueInfos(COUNTY_USEREG_MAP, checkedZones), defaultSymbol: HIDDEN_SYMBOL };
+    }
+    if (layers.cityZoning) {
+      layers.cityZoning.renderer = { type: 'unique-value', valueExpression: "Left($feature.ZONE_NAME, 2)", uniqueValueInfos: createUniqueValueInfos(CITY_SD_PREFIX_MAP, checkedZones), defaultSymbol: HIDDEN_SYMBOL };
+    }
+    if (layers.encinitasZoning) {
+      layers.encinitasZoning.renderer = { type: 'unique-value', field: 'ZoneDesignation', uniqueValueInfos: createUniqueValueInfos(ENCINITAS_ZONE_MAP, checkedZones), defaultSymbol: HIDDEN_SYMBOL };
+    }
+    if (layers.solanaBeachZoning) {
+      layers.solanaBeachZoning.renderer = { type: 'unique-value', field: 'Code', uniqueValueInfos: createUniqueValueInfos(SOLANA_BEACH_ZONE_MAP, checkedZones), defaultSymbol: HIDDEN_SYMBOL };
+    }
+    if (layers.chulaVistaZoning) {
+      layers.chulaVistaZoning.renderer = { type: 'unique-value', field: 'ZONE', uniqueValueInfos: createUniqueValueInfos(CHULA_VISTA_ZONE_MAP, checkedZones), defaultSymbol: HIDDEN_SYMBOL };
+    }
+  }
+
+  var SENSITIVE_LAYERS = [
+    { key:'parks',       label:'City Parks',                      icon:'🌳', sublayer:6,  pointSublayer:null, color:[220,38,38] },
+    { key:'churches',    label:'Churches / Religious Facilities',  icon:'⛪',   sublayer:8,  pointSublayer:7,    color:[185,28,28] },
+    { key:'childcare',   label:'Child Care Centers',              icon:'👶', sublayer:3,  pointSublayer:2,    color:[239,68,68] },
+    { key:'recreation',  label:'Playgrounds / Recreation Centers', icon:'🛝',sublayer:4,  pointSublayer:null, color:[248,113,113] },
+    { key:'jointuse',    label:'Joint Use Sites',                 icon:'🏫', sublayer:5,  pointSublayer:null, color:[220,38,38] },
+    { key:'libraries',   label:'City Libraries',                  icon:'📚', sublayer:12, pointSublayer:11,   color:[153,27,27] },
+    { key:'schools',     label:'Schools',                         icon:'🏫', sublayer:10, pointSublayer:9,    color:[254,202,202] },
+    { key:'healthcare',  label:'Health Care / Residential Care',  icon:'🏥', sublayer:1,  pointSublayer:0,    color:[252,165,165] },
+    { key:'cannabis',    label:'Other Cannabis Outlets',          icon:'🌿', sublayer:14, pointSublayer:13,   color:[22,163,74] }
+  ];
+
+  function sensitiveBufferSymbol(rgb) { return { type:'simple-fill', color:[rgb[0],rgb[1],rgb[2],60], outline:{color:[rgb[0],rgb[1],rgb[2],200], width:1.5} }; }
+  function sensitivePointSymbol(rgb)  { return { type:'simple-marker', color:[rgb[0],rgb[1],rgb[2],220], size:8, outline:{color:[255,255,255,200], width:1.5} }; }
+
+  function buildUI() {
+    var guideTab = document.getElementById('tab-guide');
+    guideTab.innerHTML = '';
+    ZONE_GROUPS.forEach(function(group) {
+      var groupEl = document.createElement('div'); groupEl.className = 'zone-group';
+      var header = document.createElement('button'); header.className = 'zone-group-header';
+      header.innerHTML = '<span class="group-dot" style="background:' + group.dotColor + '"></span><span class="group-icon">' + group.icon + '</span><span class="group-label">' + group.label + '</span><span class="group-count">' + group.zones.length + '</span><span class="group-chevron open">&#9660;</span>';
+      var body = document.createElement('div'); body.className = 'zone-group-body';
+      var isOpen = true;
+      header.onclick = function() { isOpen = !isOpen; body.style.display = isOpen ? '' : 'none'; header.querySelector('.group-chevron').classList.toggle('open', isOpen); };
+      var selectAllRow = document.createElement('div'); selectAllRow.className = 'select-all-row';
+      selectAllRow.innerHTML = '<input type="checkbox" id="sa-' + group.id + '"><label for="sa-' + group.id + '">SELECT ALL</label>';
+      selectAllRow.querySelector('input').onchange = function(e) {
+        group.zones.forEach(function(z) { e.target.checked ? checkedZones.add(z.code) : checkedZones.delete(z.code); });
+        syncCheckboxes(); updateRenderers();
+      };
+      body.appendChild(selectAllRow);
+      group.zones.forEach(function(zone) {
+        var rgb = ZONE_COLORS[zone.code] || [180,180,180];
+        var textColor = (rgb[0]*0.299 + rgb[1]*0.587 + rgb[2]*0.114) > 155 ? '#1e293b' : '#fff';
+        var row = document.createElement('div'); row.className = 'zone-row';
+        row.innerHTML = '<input type="checkbox" id="z-' + zone.code + '"><span class="zone-badge" style="background:rgb(' + rgb.join(',') + ');color:' + textColor + ';">' + zone.code + '</span><span class="zone-name">' + zone.name + '</span>';
+        var cb = row.querySelector('input');
+        cb.onchange = function() { cb.checked ? checkedZones.add(zone.code) : checkedZones.delete(zone.code); syncCheckboxes(); updateRenderers(); };
+        row.onclick = function(e) { if (e.target !== cb) { cb.checked = !cb.checked; cb.dispatchEvent(new Event('change')); } };
+        body.appendChild(row);
+      });
+      groupEl.append(header, body); guideTab.appendChild(groupEl);
+    });
+    syncCheckboxes();
+  }
+
+  function syncCheckboxes() {
+    ZONE_GROUPS.forEach(function(g) {
+      var all = g.zones.every(function(z) { return checkedZones.has(z.code); });
+      var some = g.zones.some(function(z) { return checkedZones.has(z.code); });
+      var saCb = document.getElementById('sa-' + g.id);
+      if (saCb) { saCb.checked = all; saCb.indeterminate = !all && some; }
+      g.zones.forEach(function(z) { var cb = document.getElementById('z-' + z.code); if (cb) cb.checked = checkedZones.has(z.code); });
+    });
+  }
+
+  document.querySelectorAll('.tab-btn').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      document.querySelectorAll('.tab-btn').forEach(function(b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      document.querySelectorAll('.tab-panel').forEach(function(p) { p.style.display = 'none'; });
+      document.getElementById('tab-' + btn.dataset.tab).style.display = '';
+    });
+  });
+
+  document.getElementById('jurisdiction-select').addEventListener('change', function() {
+    var jur = JURISDICTIONS[this.value];
+    if (jur && mapView) mapView.goTo({center: jur.center, zoom: jur.zoom});
+  });
+
+  function calcTotal() {
+    var mins = parseInt(document.getElementById('pay-minutes').value) || 0;
+    if (mins < 0) mins = 0;
+    document.getElementById('total-price').textContent = 'Total: $' + (mins * 250).toLocaleString('en-US', {minimumFractionDigits:2});
+  }
+
+  var stripe = null, card = null, stripeReady = false;
+
+  function initStripe() {
+    if (typeof Stripe === 'undefined') { setTimeout(initStripe, 500); return; }
+    stripe = Stripe('pk_test_51TMt5jQZpkTu5izh2nFrNOe3EWdfmPvUNr7QKOIOXMYL437tT2Yya42dKJ9sZH2UX0xO0LBgTS2UYpkWjw66N6JJ00xEzYZUmi');
+    var elements = stripe.elements();
+    card = elements.create('card', { style: { base: { fontSize: '14px', fontFamily: 'Inter, sans-serif', color: '#1e293b', '::placeholder': { color: '#94a3b8' } }, invalid: { color: '#ef4444' } } });
+    card.mount('#card-element');
+    card.on('change', function(e) { document.getElementById('card-errors').textContent = e.error ? e.error.message : ''; });
+    stripeReady = true;
+  }
+  initStripe();
+
+  function formatTime(totalSeconds) {
+    var m = Math.floor(totalSeconds / 60), s = totalSeconds % 60;
+    return String(m).padStart(2, '0') + ':' + String(s).padStart(2, '0');
+  }
+
+  document.getElementById('payment-form').addEventListener('submit', async function(e) {
+    e.preventDefault();
+    if (!stripeReady || !stripe || !card) { document.getElementById('card-errors').textContent = 'Payment system is still loading. Please wait a moment and try again.'; return; }
+    var minutes = parseInt(document.getElementById('pay-minutes').value);
+    if (!minutes || minutes < 1) { document.getElementById('card-errors').textContent = 'Please enter at least 1 minute.'; return; }
+    if (minutes > 250) { document.getElementById('card-errors').textContent = 'Maximum duration is 250 minutes.'; return; }
+    var btn = document.getElementById('submit-btn'), errorsEl = document.getElementById('card-errors');
+    btn.disabled = true; btn.textContent = 'Processing...'; errorsEl.textContent = '';
+    var result = await stripe.createPaymentMethod({ type: 'card', card: card });
+    if (result.error) { errorsEl.textContent = result.error.message; btn.disabled = false; btn.textContent = 'Authorize & Start Timer'; return; }
+    document.getElementById('payment-form').style.display = 'none';
+    var timerBox = document.getElementById('timer-box'), successMsg = document.getElementById('pay-success-msg');
+    var countdownText = document.getElementById('countdown-text'), statusBadge = document.getElementById('access-status');
+    var secs = minutes * 60;
+    countdownText.textContent = formatTime(secs); timerBox.style.display = 'block'; successMsg.style.display = 'block';
+    statusBadge.textContent = 'Active'; statusBadge.classList.add('active-status');
+    unlockMap();
+    setTimeout(function() { successMsg.style.display = 'none'; }, 3000);
+    var timer = setInterval(function() {
+      secs--;
+      if (secs <= 0) { clearInterval(timer); countdownText.textContent = '00:00'; statusBadge.textContent = 'Expired'; statusBadge.classList.remove('active-status'); alert('Premium session expired. The page will reload.'); window.location.reload(); }
+      else { countdownText.textContent = formatTime(secs); }
+    }, 1000);
+  });
+
+  var PRIORITY_FIELDS = ['APN','APN_8','SITUS_ADDRESS','SITUS_STREET','SITUS_PRE_DIR','SITUS_SUFFIX','USEREG','ZONE_NAME','ZoneDesignation','ZONE','Code','Jurisdiction','Description','LEGLDESC','ACREAGE','TAXSTAT','ASR_ZONE','UNITQTY','DENSITY','LOT','HEIGHT','COVERAGE','SETBACK','OPENSPACE','BUILDTYPE','MAXFLR','LEGEND','CASE_NO','ORDINANCE_NO','COMMUNITY_PLAN','COUNCIL_DIST','ASR_LAND','ASR_IMPR','ASR_TOTAL','YEAR_EFFECTIVE','PARCELID','TOTAL_LVG_AREA','BEDROOMS','BATHS','POOL','GARAGE_STALLS'];
+  var SKIP_FIELDS = ['SHAPE','OBJECTID','FID','GlobalID','STArea','STLength','X_COORD','Y_COORD','CREATOR','CREATED','EDITOR','EDITED','MULTI','SUB_TYPE'];
+  var MONEY_FIELDS = ['ASR_LAND','ASR_IMPR','ASR_TOTAL'];
+
+  function fmtVal(key, val) {
+    if (val === null || val === undefined || val === '' || val === '-') return null;
+    if (MONEY_FIELDS.indexOf(key) !== -1 && typeof val === 'number') return '$' + val.toLocaleString();
+    if (typeof val === 'number') return val.toLocaleString();
+    return String(val);
+  }
+
+  function renderParcel(attrs, baseCode) {
+    var card = document.getElementById('parcel-card'), empty = document.getElementById('parcel-empty');
+    var rgb = ZONE_COLORS[baseCode] || [37,99,235];
+    var ztc = (rgb[0]*0.299 + rgb[1]*0.587 + rgb[2]*0.114) > 155 ? '#1e293b' : '#fff';
+    var addr = [(attrs.SITUS_ADDRESS||''),(attrs.SITUS_PRE_DIR||''),(attrs.SITUS_STREET||''),(attrs.SITUS_SUFFIX||'')].join(' ').trim() || 'Selected Parcel';
+    var apn = attrs.APN_8 || attrs.APN || '';
+    var zone = attrs.USEREG || attrs.ZONE_NAME || attrs.ZoneDesignation || attrs.ZONE || attrs.Code || 'N/A';
+    var seen = {}, priorityRows = [], otherRows = [];
+    PRIORITY_FIELDS.forEach(function(f) { var v = fmtVal(f, attrs[f]); if (!v) return; seen[f] = true; priorityRows.push('<div class="attr-row"><span class="attr-label">' + f.replace(/_/g,' ') + '</span><span class="attr-value">' + v + '</span></div>'); });
+    Object.keys(attrs).forEach(function(k) {
+      if (seen[k]) return;
+      if (SKIP_FIELDS.some(function(s) { return k.toUpperCase().indexOf(s.toUpperCase()) !== -1; })) return;
+      var v = fmtVal(k, attrs[k]); if (!v) return;
+      otherRows.push('<div class="attr-row"><span class="attr-label">' + k.replace(/_/g,' ') + '</span><span class="attr-value">' + v + '</span></div>');
+    });
+    card.innerHTML = '<div id="parcel-header"><div class="header-row"><div style="flex:1;min-width:0"><h3>&#128205; ' + addr + '</h3><p>APN: ' + (apn||'N/A') + '</p></div>' + (zone ? '<span id="parcel-zone-badge" style="background:rgb(' + rgb.join(',') + ');color:' + ztc + '">' + zone + '</span>' : '') + '</div></div><div id="parcel-body">' + (priorityRows.length ? '<div class="attr-section-title">Key Details</div>' + priorityRows.join('') : '') + (otherRows.length ? '<div class="attr-section-title" style="margin-top:12px">Additional Attributes</div>' + otherRows.join('') : '') + ((!priorityRows.length && !otherRows.length) ? '<p style="text-align:center;color:#94a3b8;padding:20px;">No attribute data</p>' : '') + '</div>';
+    card.style.display = ''; empty.style.display = 'none';
+  }
+
+  var BASEMAPS = [
+    {id:'gray', type:'gray-vector', icon:'&#128506;', label:'Gray'},
+    {id:'streets', type:'streets-vector', icon:'&#128739;', label:'Streets'},
+    {id:'satellite', type:'satellite', icon:'&#128752;', label:'Satellite'},
+    {id:'topo', type:'topo-vector', icon:'&#9968;', label:'Topo'}
+  ];
+  var LAYER_TOGGLES = [
+    {id:'countyZoning', icon:'&#129002;', label:'County Zoning', defaultOn:true},
+    {id:'countyParcels', icon:'&#128230;', label:'County Parcels', defaultOn:true},
+    {id:'cityZoning', icon:'&#128106;', label:'City of SD Zoning', defaultOn:true},
+    {id:'encinitasZoning', icon:'&#127965;', label:'Encinitas Zoning', defaultOn:true},
+    {id:'solanaBeachZoning', icon:'&#127958;', label:'Solana Beach Zoning', defaultOn:true},
+    {id:'chulaVistaZoning', icon:'&#127961;', label:'Chula Vista Zoning', defaultOn:true},
+    {id:'cityParcels', icon:'&#127961;', label:'City of SD Parcels', defaultOn:false}
+  ];
+  var activeBasemap = 'gray', layerVisibility = {}, sensitiveVisibility = {};
+  LAYER_TOGGLES.forEach(function(l) { layerVisibility[l.id] = l.defaultOn; });
+  SENSITIVE_LAYERS.forEach(function(sl) { sensitiveVisibility[sl.key] = true; });
+
+  function buildLayersTab() {
+    var grid = document.getElementById('basemap-grid');
+    BASEMAPS.forEach(function(bm) {
+      var btn = document.createElement('button');
+      btn.className = 'basemap-btn' + (bm.id === activeBasemap ? ' active' : '');
+      btn.innerHTML = '<span class="basemap-icon">' + bm.icon + '</span><span class="basemap-label">' + bm.label + '</span>';
+      btn.onclick = function() { activeBasemap = bm.id; if (map) map.basemap = bm.type; grid.querySelectorAll('.basemap-btn').forEach(function(b) { b.classList.remove('active'); }); btn.classList.add('active'); };
+      grid.appendChild(btn);
+    });
+    var togglesEl = document.getElementById('layer-toggles');
+    LAYER_TOGGLES.forEach(function(lc) {
+      var row = document.createElement('div'); row.className = 'layer-toggle-row';
+      row.innerHTML = '<div class="layer-info"><span class="layer-icon">' + lc.icon + '</span><span class="layer-label">' + lc.label + '</span></div>';
+      var btn = document.createElement('button'); btn.className = 'toggle-switch' + (layerVisibility[lc.id] ? ' on' : '');
+      btn.onclick = function() { layerVisibility[lc.id] = !layerVisibility[lc.id]; btn.classList.toggle('on', layerVisibility[lc.id]); if (layers[lc.id]) layers[lc.id].visible = layerVisibility[lc.id]; };
+      row.appendChild(btn); togglesEl.appendChild(row);
+    });
+    var sensitiveEl = document.getElementById('sensitive-toggles');
+    SENSITIVE_LAYERS.forEach(function(sl) {
+      var row = document.createElement('div'); row.className = 'layer-toggle-row';
+      row.innerHTML = '<div class="layer-info"><span class="layer-icon">' + sl.icon + '</span><span class="layer-label sensitive">' + sl.label + '</span></div>';
+      var btn = document.createElement('button'); btn.className = 'toggle-switch on red';
+      btn.onclick = function() { sensitiveVisibility[sl.key] = !sensitiveVisibility[sl.key]; btn.classList.toggle('on', sensitiveVisibility[sl.key]); btn.classList.toggle('red', sensitiveVisibility[sl.key]); if (layers['sensitive_buf_' + sl.key]) layers['sensitive_buf_' + sl.key].visible = sensitiveVisibility[sl.key]; if (layers['sensitive_pt_' + sl.key]) layers['sensitive_pt_' + sl.key].visible = sensitiveVisibility[sl.key]; };
+      row.appendChild(btn); sensitiveEl.appendChild(row);
+    });
+  }
+
+  require(['esri/Map','esri/views/MapView','esri/layers/FeatureLayer','esri/widgets/Home','esri/widgets/ScaleBar','esri/widgets/Search','esri/Graphic'],
+  function(Map, MapView, FeatureLayer, Home, ScaleBar, Search, Graphic) {
+    map = new Map({basemap: 'gray-vector'});
+    mapView = new MapView({ container: 'map-view', map: map, center: [-117.13, 32.72], zoom: 13, popup: {autoOpenEnabled: false} });
+    layers.countyParcels = new FeatureLayer({ url: LAYER_URLS.countyParcels, outFields: ['*'], renderer: {type:'simple', symbol:{type:'simple-fill', color:[0,0,0,0], outline:{color:[120,120,120,0.5], width:0.5}}}, minScale: 0 });
+    layers.countyZoning = new FeatureLayer({ url: LAYER_URLS.countyZoning, outFields: ['*'], opacity: 0.85, minScale: 0 });
+    layers.cityParcels = new FeatureLayer({ url: LAYER_URLS.cityParcels, outFields: ['*'], visible: false, minScale: 0 });
+    layers.cityZoning = new FeatureLayer({ url: LAYER_URLS.cityZoning, outFields: ['*'], opacity: 0.85, minScale: 0 });
+    layers.encinitasZoning = new FeatureLayer({ url: LAYER_URLS.encinitasZoning, outFields: ['*'], opacity: 0.85, minScale: 0 });
+    layers.solanaBeachZoning = new FeatureLayer({ url: LAYER_URLS.caStatewideZoning, outFields: ['*'], opacity: 0.85, minScale: 0, definitionExpression: "Jurisdiction = 'Solana Beach'" });
+    layers.chulaVistaZoning = new FeatureLayer({ url: LAYER_URLS.chulaVistaZoning, outFields: ['*'], opacity: 0.85, minScale: 0 });
+    map.addMany(Object.values(layers));
+    updateRenderers();
+    SENSITIVE_LAYERS.forEach(function(sl) {
+      var bufLayer = new FeatureLayer({ url: SENSITIVE_BASE + '/' + sl.sublayer, outFields: ['*'], visible: true, opacity: 0.75, renderer: {type:'simple', symbol: sensitiveBufferSymbol(sl.color)}, minScale: 0 });
+        layers['sensitive_buf_' + sl.key] = bufLayer; map.add(bufLayer);
+        if (sl.pointSublayer !== null) {
+          var ptLayer = new FeatureLayer({ url: SENSITIVE_BASE + '/' + sl.pointSublayer, outFields: ['*'], visible: true, renderer: {type:'simple', symbol: sensitivePointSymbol(sl.color)}, minScale: 0 });
+        layers['sensitive_pt_' + sl.key] = ptLayer; map.add(ptLayer);
+      }
+    });
+    mapView.ui.add(new Home({view: mapView}), 'top-left');
+    mapView.ui.add(new ScaleBar({view: mapView, unit: 'dual'}), 'bottom-right');
+    mapView.ui.add(new Search({view: mapView, allPlaceholder: 'Search Address or APN'}), 'top-right');
+    mapView.on('click', async function(event) {
+      if (highlight) { mapView.graphics.remove(highlight); highlight = null; }
+      var pt = event.mapPoint, merged = {}, geom = null;
+      var queryConfigs = [
+        {layer: layers.countyParcels, returnGeom: true}, {layer: layers.countyZoning, returnGeom: false},
+        {layer: layers.cityParcels, returnGeom: true}, {layer: layers.cityZoning, returnGeom: false},
+        {layer: layers.encinitasZoning, returnGeom: true}, {layer: layers.solanaBeachZoning, returnGeom: true},
+        {layer: layers.chulaVistaZoning, returnGeom: true}
+      ];
+      await Promise.all(queryConfigs.map(function(cfg) {
+        if (!cfg.layer) return Promise.resolve();
+        var q = cfg.layer.createQuery(); q.geometry = pt; q.spatialRelationship = 'intersects'; q.outFields = ['*']; q.returnGeometry = cfg.returnGeom;
+        return cfg.layer.queryFeatures(q).then(function(res) {
+          if (!res.features || !res.features.length) return;
+          var feat = res.features[0];
+          if (cfg.returnGeom && feat.geometry && !geom) geom = feat.geometry;
+          Object.entries(feat.attributes).forEach(function(entry) { var k = entry[0], v = entry[1]; if (v !== null && v !== undefined && v !== '' && !merged[k]) merged[k] = v; });
+        }).catch(function() {});
+      }));
+      if (!Object.keys(merged).length) return;
+      var rawZone = merged.USEREG || merged.ZONE_NAME || merged.ZoneDesignation || merged.ZONE || merged.Code || '';
+      var baseCode = resolveToBaseCode(rawZone), rgb = ZONE_COLORS[baseCode] || [37,99,235];
+      if (geom) { highlight = new Graphic({geometry: geom, symbol: {type:'simple-fill', color:[rgb[0],rgb[1],rgb[2],70], outline:{color:[rgb[0],rgb[1],rgb[2],255], width:3}}}); mapView.graphics.add(highlight); }
+      renderParcel(merged, baseCode);
+      document.querySelector('.tab-btn[data-tab="parcel"]').click();
+    });
+    mapView.when(function() { document.getElementById('map-loading').style.display = 'none'; });
+  });
+
+  buildUI();
+  buildLayersTab();
+</script>
+</body>
+</html>
